@@ -198,5 +198,83 @@ namespace OneNoteMdExporter.Unit.Tests.Services
             var result = ConverterService.UnEscapeStylingSpan(input);
             Assert.That(result, Is.EqualTo(input));
         }
+
+        // ---- RemoveHtmlPublishLayoutDivs (UseHtmlPublish / PublishFormat.pfHTML) ----
+
+        [Test]
+        public void RemoveHtmlPublishLayoutDivs_NestedWrapperDivs_TagsRemovedContentKept()
+        {
+            var input = "<div style=\"direction:ltr;border-width:100%\">" + Environment.NewLine +
+                        "<div style=\"direction:ltr;margin-top:0in;margin-left:0in;width:2.5in\">" + Environment.NewLine +
+                        "Titel" + Environment.NewLine +
+                        "</div>" + Environment.NewLine +
+                        "</div>";
+            var result = ConverterService.RemoveHtmlPublishLayoutDivs(input);
+            Assert.That(result, Does.Not.Contain("<div"));
+            Assert.That(result, Does.Not.Contain("</div>"));
+            Assert.That(result, Does.Contain("Titel"));
+        }
+
+        [Test]
+        public void RemoveHtmlPublishLayoutDivs_LeadingDivsBeforeTitle_TrimmedSoTitleIsAtStart()
+        {
+            var input = "<div style=\"direction:ltr;border-width:100%\">" + Environment.NewLine +
+                        "<div style=\"direction:ltr;width:2.5in\">" + Environment.NewLine +
+                        "PerfTest 2 - Table" + Environment.NewLine +
+                        "</div>";
+            var result = ConverterService.RemoveHtmlPublishLayoutDivs(input);
+            Assert.That(result, Does.StartWith("PerfTest 2 - Table"));
+        }
+
+        [Test]
+        public void RemoveHtmlPublishLayoutDivs_TableContent_StaysIntact()
+        {
+            var input = "<div style=\"direction:ltr\">" + Environment.NewLine +
+                        "| Spalte A | Spalte B |" + Environment.NewLine +
+                        "|----------|----------|" + Environment.NewLine +
+                        "| Wert 1   | Wert 2   |" + Environment.NewLine +
+                        "</div>";
+            var result = ConverterService.RemoveHtmlPublishLayoutDivs(input);
+            Assert.That(result, Does.Contain("| Spalte A | Spalte B |"));
+            Assert.That(result, Does.Contain("| Wert 1   | Wert 2   |"));
+        }
+
+        [Test]
+        public void RemoveHtmlPublishLayoutDivs_NoDivTags_Unchanged()
+        {
+            var input = "Reiner Text ohne jegliche Div-Tags.";
+            var result = ConverterService.RemoveHtmlPublishLayoutDivs(input);
+            Assert.That(result, Is.EqualTo(input));
+        }
+
+        [Test]
+        public void RemoveHtmlPublishLayoutDivs_ThenFullPostConversionChain_StripsHeaderLikeRealExport()
+        {
+            // End-to-end regression guard mirroring the exact step order PageMdPostConversion uses when
+            // AppSettings.UseHtmlPublish is on: div-stripping first, then the normal dedup/header-removal
+            // chain. Verified against a real OneNote HTML-publish export in this session (title/date/time
+            // header removed, page content and trailing OneNote footer preserved).
+            var input = "<div style=\"direction:ltr;border-width:100%\">" + Environment.NewLine +
+                        "<div style=\"direction:ltr\">" + Environment.NewLine +
+                        "PerfTest 2 - Table" + Environment.NewLine +
+                        "</div>" + Environment.NewLine +
+                        "<div style=\"direction:ltr\">" + Environment.NewLine +
+                        "Freitag, 3. Juli 2026" + Environment.NewLine +
+                        "22:47" + Environment.NewLine +
+                        "</div>" + Environment.NewLine +
+                        "<div style=\"direction:ltr\">" + Environment.NewLine +
+                        "Inhalt der Seite" + Environment.NewLine +
+                        "</div>" + Environment.NewLine +
+                        "</div>";
+
+            var result = ConverterService.RemoveHtmlPublishLayoutDivs(input);
+            result = ConverterService.DeduplicateLinebreaks(result);
+            result = ConverterService.MaxTwoLineBreaksInARow(result);
+            result = ConverterService.RemoveOneNoteHeader(result);
+
+            Assert.That(result, Does.Not.Contain("PerfTest 2 - Table"));
+            Assert.That(result, Does.Not.Contain("Freitag"));
+            Assert.That(result, Does.Contain("Inhalt der Seite"));
+        }
     }
 }
