@@ -93,6 +93,13 @@ namespace alxnbl.OneNoteMdExporter.Services
         /// <param name="mdFileContent"></param>
         public static void PageMdPostConversion(ref string mdFileContent)
         {
+            if (AppSettings.UseHtmlPublish)
+            {
+                // Must run first: strips the layout <div> wrapper OneNote's HTML export adds around every
+                // page, so the title/date/time header below it lines up with what RemoveOneNoteHeader expects.
+                mdFileContent = RemoveHtmlPublishLayoutDivs(mdFileContent);
+            }
+
             if (AppSettings.DeduplicateLinebreaks)
             {
                 mdFileContent = DeduplicateLinebreaks(mdFileContent);
@@ -163,6 +170,22 @@ namespace alxnbl.OneNoteMdExporter.Services
             var pageTxtModified = Regex.Replace(pageTxt, @"(\n>?\n|\r>?\r|\r\n>?\r\n)", Environment.NewLine);
 
             return pageTxtModified;
+        }
+
+        /// <summary>
+        /// Strip OneNote's HTML-publish (PublishFormat.pfHTML) layout wrapper: every page is wrapped in
+        /// absolute-positioned &lt;div style="direction:ltr;..."&gt; elements with no semantic meaning, which
+        /// PanDoc passes through as raw HTML (gfm has no markdown equivalent for them). Removes only the tags,
+        /// keeping their text content (title, date, page content) in place, then trims the leading blank lines
+        /// this leaves behind so the title/date/time header lines up at the start for RemoveOneNoteHeader.
+        /// KNOWN LIMITATION: a trailing "Created with OneNote" style footer (wording depends on OneNote's UI
+        /// language) is left in place - not yet handled.
+        /// </summary>
+        internal static string RemoveHtmlPublishLayoutDivs(string pageTxt)
+        {
+            var pageTxtModified = Regex.Replace(pageTxt, "<div[^>]*>", string.Empty);
+            pageTxtModified = Regex.Replace(pageTxtModified, "</div>", string.Empty);
+            return pageTxtModified.TrimStart('\r', '\n', ' ', '\t');
         }
 
         private static string MaxTwoLineBreaksInARow(string pageTxt)

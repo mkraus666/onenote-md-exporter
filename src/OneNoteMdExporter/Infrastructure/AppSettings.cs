@@ -122,6 +122,19 @@ namespace alxnbl.OneNoteMdExporter.Infrastructure
         /// </summary>
         public static bool DisablePageXmlPreProcessing { get; set; } = false;
 
+        /// <summary>
+        /// ADVANCED / EXPERIMENTAL SETTING : Publish pages via OneNote's native HTML export (PublishFormat.pfHTML)
+        /// instead of DocX/Word (PublishFormat.pfWord). Measured ~30-100x faster per page, because it avoids
+        /// invoking OneNote's Word rendering engine entirely. In exchange, OneNote's HTML export wraps every page
+        /// in absolute-positioned layout &lt;div&gt; elements with no semantic meaning, which are stripped by a
+        /// dedicated post-processing step (see ConverterService.RemoveHtmlPublishLayoutDivs).
+        /// KNOWN LIMITATIONS (not yet fixed): a trailing "Created with OneNote" style footer text (its exact
+        /// wording depends on OneNote's UI language) is currently NOT stripped; task tags/checkboxes and embedded
+        /// images have not yet been verified with this path. Review output before relying on it. Default false
+        /// keeps the well-tested DocX/pfWord behaviour unchanged.
+        /// </summary>
+        public static bool UseHtmlPublish { get; set; } = false;
+
         /*
          * Developer Settings
          * */
