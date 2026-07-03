@@ -130,13 +130,16 @@ namespace alxnbl.OneNoteMdExporter.Infrastructure
         /// no semantic meaning, which are stripped by a dedicated post-processing step (see
         /// ConverterService.RemoveHtmlPublishLayoutDivs).
         /// KNOWN LIMITATIONS: a trailing "Created with OneNote" style footer text (its exact wording depends on
-        /// OneNote's UI language) is currently NOT stripped. CONFIRMED BROKEN (not just untested): embedded images
-        /// are lost - OneNote's HTML export represents them as accessibility placeholder spans
-        /// (&lt;span class="image placeholder" data-original-image-src="...-Dateien/imageNNN.png"&gt;) instead of
-        /// &lt;img&gt; tags, which ExtractImagesToResourceFolder does not recognise; the actual image files are
-        /// written by OneNote to a temporary "-Dateien" folder next to the published .htm file but are never picked
-        /// up, copied, or cleaned up. Do not enable this for notebooks containing images until that is fixed. Task
-        /// tags/checkboxes have not yet been verified with this path (no test data available so far). Default
+        /// OneNote's UI language) is currently NOT stripped.
+        /// Embedded images were confirmed broken and are now FIXED: OneNote's HTML export represents them as
+        /// accessibility placeholder spans (&lt;span class="image placeholder" (data-)?original-image-src="...-Dateien/imageNNN.png"&gt;)
+        /// instead of &lt;img&gt; tags; ExtractImagesToResourceFolder now recognises this and recovers the images
+        /// from the temporary "-Dateien" folder OneNote writes next to the published .htm file.
+        /// STILL CONFIRMED BROKEN (do not use for notebooks with file attachments): on the same real notebook, file
+        /// attachment links (PDFs etc., via the &lt;&lt;filename&gt;&gt; placeholder mechanism in
+        /// AttachmentReferenceHelper) dropped by ~75% (306 in the DocX baseline vs 78 in HTML) - a distinct,
+        /// unresolved root cause from the image issue; some attachments seem to not get a recognisable placeholder
+        /// at all in OneNote's HTML export. Task tags/checkboxes have not yet been verified with this path. Default
         /// false keeps the well-tested DocX/pfWord behaviour unchanged.
         /// </summary>
         public static bool UseHtmlPublish { get; set; } = false;
