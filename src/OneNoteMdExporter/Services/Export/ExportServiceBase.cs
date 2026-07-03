@@ -651,6 +651,45 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 return $"{cellTagStart.Value}{newImg}{cellTagEnd.Value}";
             });
 
+            // AppSettings.UseHtmlPublish only: OneNote's HTML export (PublishFormat.pfHTML) represents embedded
+            // images as accessibility placeholder spans instead of <img> tags - PanDoc passes them through as raw
+            // HTML since it doesn't recognise them. The actual image files are written by OneNote next to the
+            // published .htm file, in a "<hash>-Dateien" folder referenced by the placeholder's relative
+            // (data-)?original-image-src path; resolve and copy them the same way as regular <img>-tag images above.
+            // The attribute name's "data-" prefix varies between pages (observed both, seemingly depending on which
+            // OneNote client version last synced the page) - keep it optional rather than picking one.
+            var htmlPlaceholderDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (AppSettings.UseHtmlPublish)
+            {
+                string placeholderPattern = "<span class=\"image placeholder\"[^>]*(?:data-)?original-image-src=\"(?<src>[^\"]+)\"[^>]*>.*?</span>";
+
+                pageTxtModified = Regex.Replace(pageTxtModified, placeholderPattern, delegate (Match match)
+                {
+                    var relSrc = WebUtility.HtmlDecode(match.Groups["src"].Value).Replace('/', Path.DirectorySeparatorChar);
+                    var sourcePath = Path.Combine(GetTmpFolder(page), relSrc);
+
+                    if (!File.Exists(sourcePath))
+                    {
+                        Log.Warning($"{page.OneNoteId}: HTML image placeholder points to a missing file '{sourcePath}'. Image dropped.");
+                        return string.Empty;
+                    }
+
+                    htmlPlaceholderDirs.Add(Path.GetDirectoryName(sourcePath));
+
+                    var imgAttach = new Attachement(page)
+                    {
+                        Type = AttachementType.Image,
+                        ActualSourceFilePath = sourcePath,
+                        OriginalUserFilePath = sourcePath
+                    };
+                    page.Attachements.Add(imgAttach);
+                    EnsureAttachmentFileIsNotUsed(page, imgAttach);
+
+                    var attachRef = GetAttachmentMdReference(imgAttach);
+                    var refLabel = Path.GetFileNameWithoutExtension(sourcePath);
+                    return $"![{refLabel}](<{attachRef}>)";
+                }, RegexOptions.Singleline);
+            }
 
             // Move attachments file into output resource folder and delete tmp file
             // In case of duplicate files, suffix attachment file name
@@ -662,6 +701,13 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 File.Delete(attach.ActualSourceFilePath);
             }
 
+            // Clean up the "-Dateien" companion folder(s) OneNote created for this page's HTML publish - all images
+            // inside have already been copied to the resource folder above.
+            foreach (var dir in htmlPlaceholderDirs)
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (IOException) { /* best-effort cleanup of a temp folder; leftover is harmless */ }
+            }
 
             if (AppSettings.PostProcessingMdImgRef)
             {
