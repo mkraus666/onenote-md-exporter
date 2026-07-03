@@ -137,10 +137,21 @@ namespace alxnbl.OneNoteMdExporter.Infrastructure
         /// from the temporary "-Dateien" folder OneNote writes next to the published .htm file.
         /// STILL CONFIRMED BROKEN (do not use for notebooks with file attachments): on the same real notebook, file
         /// attachment links (PDFs etc., via the &lt;&lt;filename&gt;&gt; placeholder mechanism in
-        /// AttachmentReferenceHelper) dropped by ~75% (306 in the DocX baseline vs 78 in HTML) - a distinct,
-        /// unresolved root cause from the image issue; some attachments seem to not get a recognisable placeholder
-        /// at all in OneNote's HTML export. Task tags/checkboxes have not yet been verified with this path. Default
-        /// false keeps the well-tested DocX/pfWord behaviour unchanged.
+        /// AttachmentReferenceHelper) dropped by ~75% (306 in the DocX baseline vs 78 in HTML). Root-caused to two
+        /// distinct, unrelated issues (neither fixed by this code, confirmed by inspecting the raw .htm via
+        /// AppSettings.KeepOneNoteTempFiles before PanDoc conversion):
+        ///  (1) "File printout" / embedded-object attachments are rasterised by OneNote's HTML export into a plain
+        ///      image instead of keeping a file-attachment placeholder - the reference to the original file is
+        ///      gone before PanDoc even sees it. Not fixable in our code; the information simply is not exported.
+        ///  (2) Attachments that DO get a correct &lt;&lt;filename&gt;&gt; placeholder in the raw HTML can still be
+        ///      silently dropped by PanDoc's own HTML-to-GFM table conversion when the placeholder sits inside a
+        ///      table cell with rowspan/colspan (GFM tables do not support cell spans, so PanDoc has to flatten the
+        ///      table and drops spanned-cell content). Confirmed by a same-page counter-example: an identical
+        ///      placeholder inside a plain &lt;div&gt; (no table) converts correctly. Potentially fixable with a
+        ///      preprocessing step that pulls spanned-cell content out before handing the HTML to PanDoc, not yet
+        ///      implemented.
+        /// Task tags/checkboxes have not yet been verified with this path. Default false keeps the well-tested
+        /// DocX/pfWord behaviour unchanged.
         /// </summary>
         public static bool UseHtmlPublish { get; set; } = false;
 
