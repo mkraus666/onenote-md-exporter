@@ -135,21 +135,26 @@ namespace alxnbl.OneNoteMdExporter.Infrastructure
         /// accessibility placeholder spans (&lt;span class="image placeholder" (data-)?original-image-src="...-Dateien/imageNNN.png"&gt;)
         /// instead of &lt;img&gt; tags; ExtractImagesToResourceFolder now recognises this and recovers the images
         /// from the temporary "-Dateien" folder OneNote writes next to the published .htm file.
-        /// STILL CONFIRMED BROKEN (do not use for notebooks with file attachments): on the same real notebook, file
-        /// attachment links (PDFs etc., via the &lt;&lt;filename&gt;&gt; placeholder mechanism in
-        /// AttachmentReferenceHelper) dropped by ~75% (306 in the DocX baseline vs 78 in HTML). Root-caused to two
-        /// distinct, unrelated issues (neither fixed by this code, confirmed by inspecting the raw .htm via
-        /// AppSettings.KeepOneNoteTempFiles before PanDoc conversion):
+        /// Two content-loss issues were found on a real notebook - file attachment links (PDFs etc., via the
+        /// &lt;&lt;filename&gt;&gt; placeholder mechanism in AttachmentReferenceHelper) dropped by ~75% (306 in the
+        /// DocX baseline vs 78 in HTML), root-caused (via AppSettings.KeepOneNoteTempFiles + inspecting the raw
+        /// .htm before PanDoc conversion) to two distinct causes:
         ///  (1) "File printout" / embedded-object attachments are rasterised by OneNote's HTML export into a plain
         ///      image instead of keeping a file-attachment placeholder - the reference to the original file is
-        ///      gone before PanDoc even sees it. Not fixable in our code; the information simply is not exported.
+        ///      gone before PanDoc even sees it. Not fixable; the information simply is not exported.
         ///  (2) Attachments that DO get a correct &lt;&lt;filename&gt;&gt; placeholder in the raw HTML can still be
         ///      silently dropped by PanDoc's own HTML-to-GFM table conversion when the placeholder sits inside a
         ///      table cell with rowspan/colspan (GFM tables do not support cell spans, so PanDoc has to flatten the
-        ///      table and drops spanned-cell content). Confirmed by a same-page counter-example: an identical
-        ///      placeholder inside a plain &lt;div&gt; (no table) converts correctly. Potentially fixable with a
-        ///      preprocessing step that pulls spanned-cell content out before handing the HTML to PanDoc, not yet
-        ///      implemented.
+        ///      table and drops spanned-cell content).
+        /// MITIGATION (implemented in ExportServiceBase.ExportPage): since both causes are detectable per page
+        /// (case 1 from the same COMException that already triggers the pre-processing clone fallback; case 2 from
+        /// the presence of any &lt;one:Table&gt; element in the raw OneNote XML), the exporter automatically falls
+        /// back to PublishFormat.pfWord for just that page when either signal fires, keeping AppSettings.UseHtmlPublish
+        /// safe to enable notebook-wide - most pages (no tables, no embedded-object clone failure) still get the
+        /// pfHTML speed-up, and the known-risky subset transparently uses the well-tested DocX path instead (logged
+        /// at Information level so the fallback rate is visible). This is a heuristic, not a full fix: a table
+        /// without rowspan/colspan would also fall back even though it might have converted fine, and any other
+        /// not-yet-discovered content-loss shape is not covered.
         /// Task tags/checkboxes have not yet been verified with this path. Default false keeps the well-tested
         /// DocX/pfWord behaviour unchanged.
         /// </summary>

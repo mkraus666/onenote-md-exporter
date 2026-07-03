@@ -116,6 +116,16 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 page.Author = xmlPageContent.Element(ns + "Title")?.Element(ns + "OE")?.Attribute("author")?.Value ?? "unknown";
                 ProcessPageAttachments(ns, page, xmlPageContent);
 
+                // AppSettings.UseHtmlPublish hybrid fallback: OneNote's HTML export (PublishFormat.pfHTML) is much
+                // faster than DocX/Word, but has two confirmed content-loss issues on specific page shapes -
+                // (1) attachment placeholders inside a table cell with rowspan/colspan get dropped by PanDoc's
+                // HTML-to-GFM table conversion, and (2) "file printout" / embedded-object pages get their
+                // attachment rasterised into a plain image instead of a file reference. Detect both up front and
+                // fall back to the well-tested pfWord path for just this page rather than disabling the setting
+                // notebook-wide.
+                var pageHasTable = xmlPageContent.Descendants(ns + "Table").Any();
+                var pageHasEmbeddedObjectCloneFailure = false;
+
                 // Suffix page title
                 EnsurePageUniquenessPerSection(page);
 
@@ -131,9 +141,17 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                         // Cloning the pre-processed page into the temporary notebook fails for pages containing
                         // embedded objects such as file printouts / scanned documents (0x80042014 hrObjectDoesNotExist).
                         // Fall back to exporting the original page without pre-processing so its content is not lost.
+                        // Same signal used above to steer away from pfHTML for this page (see comment above).
                         Log.Warning($"{page.OneNoteId}: page pre-processing/clone failed ({exPre.Message}). Exporting original page without pre-processing.");
                         page.OverrideOneNoteId = null;
+                        pageHasEmbeddedObjectCloneFailure = true;
                     }
+                }
+
+                var useHtmlForPage = AppSettings.UseHtmlPublish && !pageHasTable && !pageHasEmbeddedObjectCloneFailure;
+                if (AppSettings.UseHtmlPublish && !useHtmlForPage)
+                {
+                    Log.Information($"{page.OneNoteId}: falling back to Word/DocX publish for this page ({(pageHasTable ? "contains a table" : "embedded-object page")}), UseHtmlPublish would risk losing attachment links here.");
                 }
 
                 // Register page and section mappings for link conversion
@@ -144,11 +162,12 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 oneNoteLinkTranslatorService.initializePage(page, pagePath);
 
 
-                // AppSettings.UseHtmlPublish (opt-in, default off): publish via OneNote's native HTML export
-                // instead of DocX/Word. Measured ~30-100x faster per page since it skips OneNote's Word rendering
-                // engine entirely; the resulting layout <div> noise is stripped in ConverterService post-processing.
-                var publishFormat = AppSettings.UseHtmlPublish ? PublishFormat.pfHTML : PublishFormat.pfWord;
-                var docxFileTmpFile = Path.Combine(GetTmpFolder(page), page.Id + (AppSettings.UseHtmlPublish ? ".htm" : ".docx"));
+                // useHtmlForPage (computed above): publish via OneNote's native HTML export instead of DocX/Word
+                // where it is safe to do so. Measured ~6.6x faster per full export since it skips OneNote's Word
+                // rendering engine entirely; the resulting layout <div> noise is stripped in ConverterService
+                // post-processing.
+                var publishFormat = useHtmlForPage ? PublishFormat.pfHTML : PublishFormat.pfWord;
+                var docxFileTmpFile = Path.Combine(GetTmpFolder(page), page.Id + (useHtmlForPage ? ".htm" : ".docx"));
 
                 if (File.Exists(docxFileTmpFile))
                     File.Delete(docxFileTmpFile);
@@ -167,7 +186,7 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 if (AppSettings.Debug || AppSettings.KeepOneNoteTempFiles)
                 {
                     // If debug mode enabled, copy the page docx/htm file next to the page md file
-                    var docxFilePath = Path.ChangeExtension(GetPageMdFilePath(page), AppSettings.UseHtmlPublish ? "htm" : "docx");
+                    var docxFilePath = Path.ChangeExtension(GetPageMdFilePath(page), useHtmlForPage ? "htm" : "docx");
                     File.Copy(docxFileTmpFile, docxFilePath);
                 }
 
@@ -186,7 +205,7 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 // Copy images extracted from DocX to Export folder and add them in the list of attachments of the page
                 try
                 {
-                    ExtractImagesToResourceFolder(page, ref pageMd);
+                    ExtractImagesToResourceFolder(page, ref pageMd, useHtmlForPage);
                 }
                 catch (COMException ex)
                 {
@@ -206,7 +225,7 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 ExportPageAttachments(page, ref pageMd);
 
                 // Apply post processing to Page Md content
-                ConverterService.PageMdPostConversion(ref pageMd);
+                ConverterService.PageMdPostConversion(ref pageMd, useHtmlForPage);
 
                 // Convert OneNote:// links to markdown links
                 pageMd = oneNoteLinkTranslatorService.ConvertOneNoteLinks(pageMd, GetPageWikilink);
@@ -592,8 +611,9 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
         /// </summary>
         /// <param name="page">Section page</param>
         /// <param name="mdFileContent">Content of the MD file</param>
-        /// <param name="resourceFolderPath">The path to the notebook folder where store attachments</param>
-        public void ExtractImagesToResourceFolder(Page page, ref string mdFileContent)
+        /// <param name="useHtmlPublish">Whether THIS page was actually published via PublishFormat.pfHTML (may
+        /// differ from AppSettings.UseHtmlPublish due to the per-page table/embedded-object fallback)</param>
+        public void ExtractImagesToResourceFolder(Page page, ref string mdFileContent, bool useHtmlPublish)
         {
             
             string processImgTag(string tag, bool outputHtmlTag)
@@ -651,15 +671,16 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 return $"{cellTagStart.Value}{newImg}{cellTagEnd.Value}";
             });
 
-            // AppSettings.UseHtmlPublish only: OneNote's HTML export (PublishFormat.pfHTML) represents embedded
-            // images as accessibility placeholder spans instead of <img> tags - PanDoc passes them through as raw
-            // HTML since it doesn't recognise them. The actual image files are written by OneNote next to the
-            // published .htm file, in a "<hash>-Dateien" folder referenced by the placeholder's relative
-            // (data-)?original-image-src path; resolve and copy them the same way as regular <img>-tag images above.
-            // The attribute name's "data-" prefix varies between pages (observed both, seemingly depending on which
-            // OneNote client version last synced the page) - keep it optional rather than picking one.
+            // Only when this page was actually published as HTML: OneNote's HTML export (PublishFormat.pfHTML)
+            // represents embedded images as accessibility placeholder spans instead of <img> tags - PanDoc passes
+            // them through as raw HTML since it doesn't recognise them. The actual image files are written by
+            // OneNote next to the published .htm file, in a "<hash>-Dateien" folder referenced by the placeholder's
+            // relative (data-)?original-image-src path; resolve and copy them the same way as regular <img>-tag
+            // images above. The attribute name's "data-" prefix varies between pages (observed both, seemingly
+            // depending on which OneNote client version last synced the page) - keep it optional rather than
+            // picking one.
             var htmlPlaceholderDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (AppSettings.UseHtmlPublish)
+            if (useHtmlPublish)
             {
                 string placeholderPattern = "<span class=\"image placeholder\"[^>]*(?:data-)?original-image-src=\"(?<src>[^\"]+)\"[^>]*>.*?</span>";
 

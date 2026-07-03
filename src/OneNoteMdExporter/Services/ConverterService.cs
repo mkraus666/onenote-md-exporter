@@ -89,11 +89,12 @@ namespace alxnbl.OneNoteMdExporter.Services
         /// <summary>
         /// Apply post-conversion to md file
         /// </summary>
-        /// <param name="page">Section page</param>
         /// <param name="mdFileContent"></param>
-        public static void PageMdPostConversion(ref string mdFileContent)
+        /// <param name="useHtmlPublish">Whether THIS page was actually published via PublishFormat.pfHTML (may
+        /// differ from AppSettings.UseHtmlPublish due to the per-page table/embedded-object fallback)</param>
+        public static void PageMdPostConversion(ref string mdFileContent, bool useHtmlPublish)
         {
-            if (AppSettings.UseHtmlPublish)
+            if (useHtmlPublish)
             {
                 // Must run first: strips the layout <div> wrapper OneNote's HTML export adds around every
                 // page, so the title/date/time header below it lines up with what RemoveOneNoteHeader expects.
