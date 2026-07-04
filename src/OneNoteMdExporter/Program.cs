@@ -1,6 +1,7 @@
 ﻿using alxnbl.OneNoteMdExporter.Helpers;
 using alxnbl.OneNoteMdExporter.Infrastructure;
 using alxnbl.OneNoteMdExporter.Models;
+using alxnbl.OneNoteMdExporter.Services;
 using CommandLine;
 using Serilog;
 using System;
@@ -74,8 +75,13 @@ namespace alxnbl.OneNoteMdExporter
             try
             {
                 AppDomain.CurrentDomain.ProcessExit += new EventHandler((_, _) => OneNoteApp.CleanUp());
+                AppDomain.CurrentDomain.ProcessExit += new EventHandler((_, _) => PandocServerClient.CleanUp());
                 OneNoteApp.RenewInstance();
                 Log.Debug("OneNote instance renewed successfully");
+
+                // Only needed for HTML-published pages (see PandocServerClient); harmless to skip otherwise.
+                if (AppSettings.UseHtmlPublish)
+                    PandocServerClient.Start();
             }
             catch (Exception ex)
             {
@@ -186,6 +192,7 @@ namespace alxnbl.OneNoteMdExporter
             }
 
             OneNoteApp.CleanUp();
+            PandocServerClient.CleanUp();
 
             if (!opts.NoInput)
             {

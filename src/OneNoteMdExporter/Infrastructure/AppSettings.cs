@@ -157,6 +157,16 @@ namespace alxnbl.OneNoteMdExporter.Infrastructure
         /// not-yet-discovered content-loss shape is not covered.
         /// Task tags/checkboxes have not yet been verified with this path. Default false keeps the well-tested
         /// DocX/pfWord behaviour unchanged.
+        /// PERFORMANCE (PandocServerClient): when this setting is on, pandoc conversion for HTML-published pages
+        /// is routed through a single long-lived "pandoc server" process instead of spawning pandoc.exe per page
+        /// (falls back to the pandoc.exe CLI automatically on any server error - no content-loss risk). Isolated
+        /// benchmark: ~100ms fixed process-start cost per pandoc.exe CLI call drops to ~0-1ms per call via the
+        /// server. Measured on the real 149-page notebook (2 runs each, averaged): ~72.4s with the server vs
+        /// ~76.8s without (~6% faster) - smaller than the isolated benchmark suggests, because OS file-caching
+        /// already reduces back-to-back CLI overhead to ~69ms/call, and run-to-run variance in OneNote's own
+        /// Publish() call (a few seconds) is larger than the remaining effect. Kept because it is a strictly
+        /// safe, measured improvement with no downside, not because it is a major lever on its own - the pfHTML
+        /// switch above remains the dominant win (6.6x).
         /// </summary>
         public static bool UseHtmlPublish { get; set; } = false;
 

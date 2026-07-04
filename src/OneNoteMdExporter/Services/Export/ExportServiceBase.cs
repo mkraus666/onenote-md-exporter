@@ -16,7 +16,7 @@ using System.Xml.Linq;
 namespace alxnbl.OneNoteMdExporter.Services.Export
 {
     /// <summary>
-    /// Base class for Export Service. 
+    /// Base class for Export Service.
     /// Contains all shared logic between exporter of different formats.
     /// Abstract methods needs to be implemented by each exporter
     /// </summary>
@@ -191,7 +191,7 @@ namespace alxnbl.OneNoteMdExporter.Services.Export
                 }
 
                 // Convert docx file into Md using PanDoc
-                var pageMd = ConverterService.ConvertDocxToMd(page, docxFileTmpFile, GetTmpFolder(page));
+                var pageMd = ConverterService.ConvertDocxToMd(page, docxFileTmpFile, GetTmpFolder(page), useHtmlForPage);
 
                 if (AppSettings.Debug)
                 {

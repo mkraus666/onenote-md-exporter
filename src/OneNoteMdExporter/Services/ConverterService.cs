@@ -16,12 +16,48 @@ namespace alxnbl.OneNoteMdExporter.Services
     {
 
         /// <summary>
-        /// Convert DocX file into MD using PanDoc
+        /// Convert DocX/HTML file into MD using PanDoc
         /// </summary>
         /// <param name="page">OneNote  page to convert</param>
-        /// <param name="inputFilePath">docx file exported from OneNote page</param>
+        /// <param name="inputFilePath">docx or htm file exported from OneNote page</param>
         /// <param name="tmpFolderPath">path to the folder container attachments</param>
-        public static string ConvertDocxToMd(Page page, string inputFilePath, string tmpFolderPath)
+        /// <param name="useHtmlPublish">Whether this page was published as HTML (PublishFormat.pfHTML). If true
+        /// and pandoc-server is running, conversion is routed through it instead of spawning pandoc.exe (see
+        /// PandocServerClient) - safe here because pfHTML pages never need "--extract-media" (their embedded
+        /// images are recovered separately from OneNote's temp folder). Falls back to the pandoc.exe CLI on any
+        /// server failure so a transient issue never loses page content.</param>
+        public static string ConvertDocxToMd(Page page, string inputFilePath, string tmpFolderPath, bool useHtmlPublish)
+        {
+            if (useHtmlPublish && PandocServerClient.IsAvailable)
+            {
+                try
+                {
+                    return ConvertViaPandocServer(page, inputFilePath);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning($"{page.Id} : pandoc-server conversion failed ({ex.Message}), falling back to pandoc.exe for this page.");
+                }
+            }
+
+            return ConvertViaPandocCli(page, inputFilePath, tmpFolderPath);
+        }
+
+        private static string ConvertViaPandocServer(Page page, string inputFilePath)
+        {
+            Log.Debug($"{page.Id} : Start Pandoc (server)");
+
+            var htmlContent = File.ReadAllText(inputFilePath);
+            var mdFileContent = PandocServerClient.ConvertHtmlToMd(htmlContent, AppSettings.PanDocMarkdownFormat, "none");
+
+            File.Delete(inputFilePath);
+
+            Log.Debug($"{page.Id} : Pandoc (server) success");
+
+            return mdFileContent;
+        }
+
+        private static string ConvertViaPandocCli(Page page, string inputFilePath, string tmpFolderPath)
         {
             var tmpDir = Path.Combine(tmpFolderPath, "pandoc");
             if (Directory.Exists(tmpDir))
